@@ -5,6 +5,7 @@ const {
   default: makeWASocket,
   useMultiFileAuthState,
   DisconnectReason,
+  fetchLatestBaileysVersion,
 } = require("baileys");
 const { v4: uuidv4 } = require("uuid");
 
@@ -25,8 +26,10 @@ class WhatsAppClientManager {
         const sessionPath = path.join(__dirname, "sessions", sessionId);
 
         const { state, saveCreds } = await useMultiFileAuthState(sessionPath);
+
+        const { version } = await fetchLatestBaileysVersion();
         const sock = makeWASocket({
-          // version: [2, 3000, 1034074495],
+          version,
           auth: state,
           printQRInTerminal: false,
         });
