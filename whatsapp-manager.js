@@ -5,8 +5,7 @@ const {
   default: makeWASocket,
   useMultiFileAuthState,
   DisconnectReason,
-  fetchLatestBaileysVersion,
-  makeCacheableSignalKeyStore,
+  fetchLatestWaWebVersion,
 } = require("baileys");
 const { v4: uuidv4 } = require("uuid");
 
@@ -17,126 +16,69 @@ class WhatsAppClientManager {
     this.sessionId = null;
   }
 
-  async initSession(session_id = null) {
+  async initSession(session_id) {
     console.log(`Initializing single WhatsApp session`);
-
     return new Promise(async (resolve, reject) => {
       let settled = false;
-
       try {
         // Auth folder path
         const sessionId = session_id || uuidv4();
         const sessionPath = path.join(__dirname, "sessions", sessionId);
 
         const { state, saveCreds } = await useMultiFileAuthState(sessionPath);
-
-        const { version, isLatest } = await fetchLatestBaileysVersion();
-        console.log(`Using WA v${version.join(".")}, isLatest: ${isLatest}`);
+        const { version } = await fetchLatestWaWebVersion()
 
         const sock = makeWASocket({
           version,
-          auth: {
-            creds: state.creds,
-            keys: makeCacheableSignalKeyStore(state.keys, console),
-          },
+          auth: state,
           printQRInTerminal: false,
-          browser: ["Ubuntu", "Chrome", "20.0.04"],
-          markOnlineOnConnect: false,
-          generateHighQualityLinkPreview: true,
         });
 
         sock.ev.on("creds.update", saveCreds);
 
-        sock.ev.on("connection.update", async (update) => {
-          const { connection, lastDisconnect, qr } = update;
-
-          // Handle QR Code generation
-          if (qr && !settled) {
-            settled = true;
-            this.client = sock;
-            this.sessionId = sessionId;
-            resolve({ status: "qr", qr, sessionId });
-          }
-
-          // Handle Successful Connection
-          if (connection === "open") {
-            console.log(`WhatsApp connected successfully`);
-            this.client = sock;
-            this.readyAt = new Date();
-            this.sessionId = sessionId;
-            this.reconnectAttempts = 0; // Reset counter on success
-
-            if (!settled) {
+        sock.ev.on(
+          "connection.update",
+          async ({ connection, lastDisconnect, qr }) => {
+            console.log({ connection, lastDisconnect, qr });
+            if (qr && !settled) {
               settled = true;
-              resolve({ status: "authenticated", sessionId: sessionId });
+              resolve({ qr, sessionId });
             }
-          }
 
-          // Handle Disconnection
-          if (connection === "close") {
-            const statusCode = lastDisconnect?.error?.output?.statusCode;
-            const isLoggedOut = statusCode === DisconnectReason.loggedOut;
+            if (connection === "open") {
+              console.log(`WhatsApp connected`);
+              this.client = sock;
+              this.readyAt = new Date();
+              this.sessionId = sessionId;
+              settled = true;
+              return resolve({
+                status: "authenticated",
+                sessionId: sessionId,
+                message: "WhatsApp session ready",
+              });
+            }
 
-            console.log(
-              `Connection closed. Status: ${statusCode}, LoggedOut: ${isLoggedOut}`,
-            );
-
-            // Clean up listeners to prevent memory leaks
-            sock.ev.removeAllListeners("connection.update");
-            sock.ev.removeAllListeners("creds.update");
-
-            if (isLoggedOut) {
-              console.log(`Logged out. Deleting session folder...`);
-              this.client = null;
-              this.readyAt = null;
-              this.sessionId = null;
-              fs.rmSync(sessionPath, { recursive: true, force: true });
-
-              if (!settled) {
-                settled = true;
-                reject(new Error("Logged out by user"));
-              }
-            } else {
-              // Handle automatic reconnection with a limit
-              if (isReconnect) {
-                if (this.reconnectAttempts < this.maxReconnectAttempts) {
-                  this.reconnectAttempts++;
-                  const delay = 10000 * this.reconnectAttempts;
-                  console.log(
-                    `Reconnecting in ${delay / 1000}s (Attempt ${this.reconnectAttempts}/${this.maxReconnectAttempts})...`,
-                  );
-
-                  setTimeout(() => {
-                    this.initSession(sessionId, true).catch((err) => {
-                      console.error(
-                        "Reconnect failed completely:",
-                        err.message,
-                      );
-                    });
-                  }, delay);
-                } else {
-                  console.error("Max reconnect attempts reached. Stopping.");
-                  this.client = null;
-                  if (!settled) {
-                    settled = true;
-                    reject(new Error("Max reconnect attempts reached"));
-                  }
-                }
-              } else {
+            if (connection === "close") {
+              const reason = lastDisconnect?.error?.output?.statusCode;
+              if (reason === DisconnectReason.loggedOut) {
+                console.log(`Logged out`);
                 this.client = null;
-                if (!settled) {
-                  settled = true;
-                  reject(
-                    new Error(
-                      `Connection failed during setup. Status: ${statusCode}`,
-                    ),
-                  );
-                }
+                this.readyAt = null;
+                this.sessionId = null;
+                fs.rmSync(sessionPath, { recursive: true, force: true });
+              } else {
+                console.log(`Reconnecting session...`);
+                setTimeout(() => {
+                  this.initSession(sessionId)
+                    .then(() => console.log(`Reconnected`))
+                    .catch((err) => console.error("Reconnect failed:", err));
+                }, 3000);
               }
             }
-          }
-        });
+          },
+        );
 
+        // Store the socket instance
         this.client = sock;
         this.sessionId = sessionId;
       } catch (err) {
