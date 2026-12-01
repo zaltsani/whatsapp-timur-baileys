@@ -32,6 +32,7 @@ class WhatsAppClientManager {
           version,
           auth: state,
           printQRInTerminal: false,
+          browser: ["Ubuntu", "Chrome", "20.0.04"],
         });
 
         sock.ev.on("creds.update", saveCreds);
