@@ -30,7 +30,7 @@ class WhatsAppClientManager {
 
         const { state, saveCreds } = await useMultiFileAuthState(sessionPath);
 
-        const { version } = await fetchLatestBaileysVersion();
+        const { version, isLatest } = await fetchLatestBaileysVersion();
         console.log(`Using WA v${version.join(".")}, isLatest: ${isLatest}`);
 
         const sock = makeWASocket({
