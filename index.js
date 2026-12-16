@@ -13,7 +13,8 @@ const whatsappManager = new WhatsAppClientManager();
 
 app.post('/whatsapp/init-session', async (req, res) => {
   try {
-    const result = await whatsappManager.initSession();
+    const sessionId = req.body?.sessionId;
+    const result = await whatsappManager.initSession(sessionId);
     console.log('Result', result);
     res.json(result);
   } catch (err) {
